@@ -1,7 +1,9 @@
 """
 Awards results reel: the model's final regular-season boards against the actual BBWAA vote, as a silent
-1080×1920 MP4 (25 s + 2 s hold) Jeff voices himself. One scene per award (winner, our rank for him, his
-first-place votes, CALLED IT / MISSED), then a scorecard (top-5 overlap per award, the biggest miss) and the CTA.
+1080×1920 MP4 (about 25 s + a 0.5 s hold) Jeff voices himself. One scene per award (the winner, his rank on our
+final board, and since when he'd been in our top 3), then a scorecard (top-5 overlap per award, the biggest miss)
+and the CTA. Framing: our boards rank candidates, they don't pick winners; never "called it", "predicted", "4 for
+4" or "No. 1 since" (check_script flags them).
 
     C:\\DevVenvs2\\mlb-awards-venv\\Scripts\\python.exe src\\render_results_reel.py --season 2026
     ... --frames-only     one PNG per scene (+ *_guides.png with the platform UI zones shaded), no video
@@ -13,11 +15,11 @@ Inputs
   predictions/{season}/reel/results_story.json   hook, and the hand-written script: beats (one per scene),
                                                  instagram_caption, hashtags. Optional; without it the hook is
                                                  "Our model went N for 4" and there is no script. Also optional:
-                                                 no1_since {award: "YYYY-MM-DD"} (first board of his unbroken run
-                                                 at No. 1, read from the weekly boards in git history; the award
-                                                 card shows "OUR No. 1 SINCE AUG 5"), scene_times {scene: [start,
-                                                 end]} to retime scenes for the script, and live_sports ("NFL ·
-                                                 NBA · NHL") to point the CTA at the boards that are live.
+                                                 top3_since {award: "YYYY-MM-DD"} (first board of his unbroken run
+                                                 in our top 3 through the final board, from the weekly boards in
+                                                 git history; the award card shows "TOP 3 SINCE JUL 6"), and
+                                                 live_sports ("NFL · NBA · NHL") to point the CTA at the boards
+                                                 that are live. Scene times come from the script (WPS).
 Outputs (predictions/{season}/reel/)
   results_reel.mp4 (gitignored), results_script.txt, results_meta.json
 
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -53,7 +56,8 @@ W, H, FPS = 1080, 1920, 30
 X0, X1, Y0, Y1 = 120, 960, 250, 1520
 CX, MAX_W = W // 2, 840
 GREEN, RED, GREY = (60, 200, 90), (230, 70, 60), (170, 170, 170)
-HOLD_S, XFADE = 2, 0.25
+HOLD_S, XFADE = 0.5, 0.25
+WPS, MIN_SCENE_S = 2.7, 2.0          # spoken words a second: each scene is as long as its line (scenes_for)
 
 # Announcement order (Cy Young first, MVPs last) so the reel builds to the MVPs
 AWARDS = [("al_cy", "AL CY YOUNG", "cy"), ("nl_cy", "NL CY YOUNG", "cy"),
@@ -64,6 +68,9 @@ DURATION = SCENES[-1][2] + HOLD_S
 WORDS = (55, 75)
 FORBIDDEN = re.compile(r"%|\bpercent|\bprobab|\bodds\b|\bchances?\b|\blikel(y|ihood)\b|\bbet(s|ting)?\b|\bwager",
                        re.IGNORECASE)
+# Our boards rank candidates; they don't pick winners. Allowed: "No. 1 on our final board", "in our top 3 since ...".
+FRAMING = re.compile(r"\bcall(ed|s)? it\b|\bpredict|\bpick(ed|s)?\b|\b(4|four) for (4|four)\b|\bthirty for thirty\b"
+                     r"|\bwon all (4|four)\b|\bNo\.\s*1 since\b", re.IGNORECASE)
 
 F = lru_cache(maxsize=None)(_font)
 
@@ -246,12 +253,16 @@ def banner(kind, width):
 # Scenes
 # ─────────────────────────────────────────────────────────────────
 def scenes_for(story: dict) -> List[tuple]:
-    """SCENES, with any scene_times from the story file. Scenes must stay in order and back to back."""
-    times = story.get("scene_times") or {}
-    out = [(n, *times.get(n, (s, e))) for n, s, e in SCENES]
-    for (_, _, e), (n, s, _) in zip(out, out[1:]):
-        if abs(s - e) > 1e-9:
-            raise SystemExit(f"scene_times: {n} starts at {s}, but the scene before it ends at {e}")
+    """Scene times from the script: each scene lasts its beat's words at WPS (rounded up to 0.1 s, at least
+    MIN_SCENE_S), back to back, so the voiceover and the video stay in sync. SCENES' times without a script."""
+    beats = {b["scene"]: b["text"] for b in (story.get("script") or {}).get("beats", [])}
+    if not beats:
+        return list(SCENES)
+    out, t = [], 0.0
+    for n, _, _ in SCENES:
+        dur = max(MIN_SCENE_S, math.ceil(len(beats.get(n, "").split()) / WPS * 10) / 10)
+        out.append((n, round(t, 1), round(t + dur, 1)))
+        t += dur
     return out
 
 
@@ -281,7 +292,9 @@ class ResultsReel:
         put(c, bn, (CX - bn.width // 2, Y0 + 10), prog(t, 0, .4))
         p = pill(f"{self.season} MLB AWARDS")
         put(c, p, (CX - p.width // 2, 520), prog(t, .2, .4))
-        words, lines, cur = self.hook.upper().split(), [], ""
+        # "No. 1" stays on one line
+        hook = re.sub(r"NO\. (?=\d)", "NO.~", self.hook.upper())
+        words, lines, cur = [w.replace("~", " ") for w in hook.split()], [], ""
         size = 140
         d = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
         for wd in words:
@@ -313,11 +326,12 @@ class ResultsReel:
         put(c, panel((MAX_W, 100), 14, (0, 0, 0, 225)), (X0, y), a)
         put_c(c, y + 50, name, "agency_bold", fit_size(name, "agency_bold", 76, MAX_W - 40), WHITE, 0, a)
 
-        hit = r["model_rank"] == 1
-        since = self.since.get(r["award"]) if hit else None
-        rows = [("OUR No. 1 SINCE", short_date(since)) if since else
-                ("OUR MODEL", f"No. {r['model_rank']}" if r["model_rank"] else "NOT TOP 10"),
-                ("1ST-PLACE VOTES", f"{r['first_place']} OF {r['ballots']}")]
+        # Framing: our boards rank candidates, they don't pick winners. The card says where he finished on our final
+        # board and, when the story gives one, since when he'd been in our top 3. No "called it", no vote count.
+        since = self.since.get(r["award"])
+        rows = [("OUR FINAL BOARD", f"No. {r['model_rank']}" if r["model_rank"] else "NOT TOP 10")]
+        if since:
+            rows.append(("TOP 3 SINCE", short_date(since)))
         for i, (lab, val) in enumerate(rows):
             ai = prog(t, .7 + .45 * i, .35)
             card = panel((MAX_W, 120), 18, (10, 10, 10, 215))
@@ -326,19 +340,6 @@ class ResultsReel:
             card.alpha_composite(li, (44, (120 - li.height) // 2))
             card.alpha_composite(vi, (MAX_W - vi.width - 40, (120 - vi.height) // 2))
             put(c, card, (X0 + int(-80 * (1 - ai)), y + 130 + i * 136), ai)
-
-        a3 = prog(t, 1.8, .3)
-        stamp_txt = text_img("CALLED IT" if hit else "MISSED", "agency_bold", 72, WHITE)
-        mark = check_mark(64, WHITE) if hit else None
-        sw = stamp_txt.width + (mark.width + 16 if mark else 0) + 60
-        stamp = panel((sw, stamp_txt.height + 40), 20, (*(GREEN if hit else RED), 240))
-        x = 30
-        if mark:
-            stamp.alpha_composite(mark, (x, (stamp.height - mark.height) // 2)); x += mark.width + 16
-        stamp.alpha_composite(stamp_txt, (x, 20))
-        k = 1.25 - .25 * a3
-        stamp = stamp.resize((int(stamp.width * k), int(stamp.height * k)), Image.LANCZOS)
-        put(c, stamp, (CX - stamp.width // 2, min(Y1 - stamp.height, y + 420) - (stamp.height - int(stamp.height / k)) // 2), a3)
 
     def scene_scorecard(self, c, t):
         put_c(c, Y0 + 40, "THE REST OF THE BALLOT", "agency_bold", 72, GOLD, 4, prog(t, 0, .3))
@@ -412,7 +413,7 @@ def encode(reel, out: Path):
     try:
         for i in range(round((end + HOLD_S) * FPS)):
             t = i / FPS
-            if t >= reel.scenes[-1][1] + 1.0:
+            if t >= reel.scenes[-1][1] + 1.2:            # the CTA's animation is done by then
                 held = held or reel.frame(t).convert("RGB").tobytes()
                 proc.stdin.write(held)
             else:
@@ -443,6 +444,10 @@ def check_script(script: dict, scenes=SCENES) -> List[str]:
     n = sum(len(b["text"].split()) for b in script["beats"])
     if not WORDS[0] <= n <= WORDS[1]:
         out.append(f"{n} words; aim for {WORDS[0]}-{WORDS[1]}")
+    texts = [b["text"] for b in script["beats"]] + [script.get("instagram_caption", "")]
+    framing = sorted({m.group(0) for t in texts for m in FRAMING.finditer(t)})
+    if framing:
+        out.append(f"framing: our boards rank candidates, they don't pick winners; cut {', '.join(framing)}")
     hits = {m.group(0) for b in script["beats"] for m in FORBIDDEN.finditer(b["text"])}
     hits |= {m.group(0) for m in FORBIDDEN.finditer(script.get("instagram_caption", ""))}
     if hits:
@@ -494,11 +499,12 @@ def make(season: int, frames_only: bool = False) -> Path:
         print(f"[WARN] {w}")
     (rdir / "results_script.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     meta = {"season": season, "hook": hook, "results": [{k: v for k, v in r.items() if k != "misses"} for r in results],
-            "biggest_miss": miss, "no1_since": story.get("no1_since") or {}, "warnings": warnings, "video": "results_reel.mp4",
+            "biggest_miss": miss, "top3_since": story.get("top3_since") or {},
+            "scenes": [{"scene": n, "start": s, "end": e} for n, s, e in scenes], "warnings": warnings, "video": "results_reel.mp4",
             "release_tag": "reel-latest", "release_asset": f"mlb_results_reel_{season}.mp4"}
     (rdir / "results_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False, default=int) + "\n", encoding="utf-8")
 
-    reel = ResultsReel(season, results, miss, hook, scenes, story.get("no1_since"), story.get("live_sports"))
+    reel = ResultsReel(season, results, miss, hook, scenes, story.get("top3_since"), story.get("live_sports"))
     if frames_only:
         fdir = rdir / "frames_results"
         fdir.mkdir(exist_ok=True)
