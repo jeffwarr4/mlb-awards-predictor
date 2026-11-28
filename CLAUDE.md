@@ -143,7 +143,12 @@ biggest miss (computed), and the CTA. The hook and the hand-written script live 
 `predictions/YYYY/reel/results_story.json`; the script is checked for length, no %/odds language and the closing
 URL. Outputs `results_script.txt` / `results_meta.json` (committed) and `results_reel.mp4` (gitignored; upload it
 to the repo's `reel-latest` release). Ported from nfl-awards-predictor's weekly reel; the other sports get the same
-reel at their season's end. 2026: the model's No. 1 won all four awards, each unanimously.
+reel at their season's end. 2026: the model's No. 1 won all four awards, each unanimously. The story file can also set
+`no1_since` (the first board of each winner's unbroken run at No. 1, from the weekly `top10_*_latest.csv` versions
+in git history; shown as "OUR No. 1 SINCE AUG 5" on the award card), `scene_times` (retime scenes to fit the
+script), and `live_sports` (the CTA then points at the boards that are live, e.g. "NFL · NBA · NHL", instead of the
+finished MLB board). The 2026 reel (reworked 2026-11-27) uses all three. Don't claim a No. 1 run before Aug 5, 2026:
+until the FanGraphs pull was fixed on Aug 4-5 the boards ran on stale exports.
 
 **Weekly and final boards (`scripts/snapshot_board.py`, the same file in all four awards repos).** The
 workflow's "Keep this week's board" step, just before the commit, copies each `top10_{al,nl}_{mvp,cy}_latest.csv`

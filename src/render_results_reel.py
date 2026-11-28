@@ -12,7 +12,12 @@ Inputs
                                                  first_place_votes, source_url (one row per vote-getter)
   predictions/{season}/reel/results_story.json   hook, and the hand-written script: beats (one per scene),
                                                  instagram_caption, hashtags. Optional; without it the hook is
-                                                 "Our model went N for 4" and there is no script.
+                                                 "Our model went N for 4" and there is no script. Also optional:
+                                                 no1_since {award: "YYYY-MM-DD"} (first board of his unbroken run
+                                                 at No. 1, read from the weekly boards in git history; the award
+                                                 card shows "OUR No. 1 SINCE AUG 5"), scene_times {scene: [start,
+                                                 end]} to retime scenes for the script, and live_sports ("NFL ·
+                                                 NBA · NHL") to point the CTA at the boards that are live.
 Outputs (predictions/{season}/reel/)
   results_reel.mp4 (gitignored), results_script.txt, results_meta.json
 
@@ -240,11 +245,28 @@ def banner(kind, width):
 # ─────────────────────────────────────────────────────────────────
 # Scenes
 # ─────────────────────────────────────────────────────────────────
+def scenes_for(story: dict) -> List[tuple]:
+    """SCENES, with any scene_times from the story file. Scenes must stay in order and back to back."""
+    times = story.get("scene_times") or {}
+    out = [(n, *times.get(n, (s, e))) for n, s, e in SCENES]
+    for (_, _, e), (n, s, _) in zip(out, out[1:]):
+        if abs(s - e) > 1e-9:
+            raise SystemExit(f"scene_times: {n} starts at {s}, but the scene before it ends at {e}")
+    return out
+
+
+def short_date(iso: str) -> str:
+    d = pd.Timestamp(iso)
+    return f"{d:%b} {d.day}".upper()
+
+
 class ResultsReel:
-    def __init__(self, season, results, miss, hook):
+    def __init__(self, season, results, miss, hook, scenes=None, since=None, live_sports=None):
         self.season, self.results, self.miss, self.hook = season, {r["award"]: r for r in results}, miss, hook
         self.all = results
-        self.scenes = [(n, s, e) for n, s, e in SCENES]
+        self.scenes = list(scenes or SCENES)
+        self.since, self.live_sports = since or {}, live_sports
+        self.durations = {n: e - s for n, s, e in self.scenes}
 
     def draw(self, name, c, t):
         if name in self.results:
@@ -278,6 +300,7 @@ class ResultsReel:
             put(c, panel((bw, 12), 6, (*GOLD, 255)), (CX - bw // 2, y + len(lines) * lh + 30))
 
     def scene_award(self, r, c, t):
+        t *= max(1.0, 3.5 / self.durations.get(r["award"], 3.5))     # a shorter scene plays its animation faster
         p = pill(r["label"], 56)
         put(c, p, (CX - p.width // 2, Y0 + 10), prog(t, 0, .3))
         a, dy = prog(t, .1, .45), int(50 * (1 - prog(t, .1, .45)))
@@ -291,7 +314,9 @@ class ResultsReel:
         put_c(c, y + 50, name, "agency_bold", fit_size(name, "agency_bold", 76, MAX_W - 40), WHITE, 0, a)
 
         hit = r["model_rank"] == 1
-        rows = [("OUR MODEL", f"No. {r['model_rank']}" if r["model_rank"] else "NOT TOP 10"),
+        since = self.since.get(r["award"]) if hit else None
+        rows = [("OUR No. 1 SINCE", short_date(since)) if since else
+                ("OUR MODEL", f"No. {r['model_rank']}" if r["model_rank"] else "NOT TOP 10"),
                 ("1ST-PLACE VOTES", f"{r['first_place']} OF {r['ballots']}")]
         for i, (lab, val) in enumerate(rows):
             ai = prog(t, .7 + .45 * i, .35)
@@ -347,6 +372,14 @@ class ResultsReel:
         a = prog(t, 0, .5)
         bn = banner("mvp", 880)
         put(c, bn, (CX - bn.width // 2, Y0 + 60), a)
+        if self.live_sports:          # point at the boards that are live now, not at a finished MLB board
+            put_c(c, 760, "THE SAME MODEL IS LIVE FOR", "fg_demi", 54, WHITE, 0, a)
+            put_c(c, 870, self.live_sports, "agency_bold", fit_size(self.live_sports, "agency_bold", 130, MAX_W), GOLD, 5,
+                  prog(t, .2, .5))
+            put_c(c, 1010, "stingercollectibles.com", "agency_bold", fit_size("stingercollectibles.com", "agency_bold", 90, MAX_W),
+                  WHITE, 4, prog(t, .4, .5))
+            put_c(c, 1110, f"Votes: BBWAA, {self.season}", "fg_demi", 40, GREY, 0, prog(t, .6, .5))
+            return
         put_c(c, 780, "FULL BOARD AT", "fg_demi", 58, WHITE, 0, a)
         put_c(c, 880, "stingercollectibles.com", "agency_bold", fit_size("stingercollectibles.com", "agency_bold", 112, MAX_W), GOLD, 5, prog(t, .2, .5))
         put_c(c, 1030, "Every final board: Past Results", "fg_demi", 44, WHITE, 0, prog(t, .5, .5))
@@ -375,10 +408,11 @@ def encode(reel, out: Path):
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(out)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     held = None
+    end = reel.scenes[-1][2]
     try:
-        for i in range(round(DURATION * FPS)):
+        for i in range(round((end + HOLD_S) * FPS)):
             t = i / FPS
-            if t >= SCENES[-1][1] + 1.0:
+            if t >= reel.scenes[-1][1] + 1.0:
                 held = held or reel.frame(t).convert("RGB").tobytes()
                 proc.stdin.write(held)
             else:
@@ -401,9 +435,9 @@ def guides(img):
     return g
 
 
-def check_script(script: dict) -> List[str]:
+def check_script(script: dict, scenes=SCENES) -> List[str]:
     out = []
-    names = [s[0] for s in SCENES]
+    names = [s[0] for s in scenes]
     if [b["scene"] for b in script["beats"]] != names:
         out.append(f"beats must be exactly {names}")
     n = sum(len(b["text"].split()) for b in script["beats"])
@@ -431,6 +465,7 @@ def make(season: int, frames_only: bool = False) -> Path:
     story = json.loads(story_path.read_text(encoding="utf-8")) if story_path.exists() else {}
     hits = sum(r["model_rank"] == 1 for r in results)
     hook = story.get("hook") or f"Our model went {hits} for {len(results)}"
+    scenes = scenes_for(story)
 
     for r in results:
         print(f"{r['label']:12s} winner {r['winner']} ({r['first_place']}/{r['ballots']} first)  our rank: "
@@ -440,12 +475,12 @@ def make(season: int, frames_only: bool = False) -> Path:
               f"{ordinal(miss['actual']) if miss['actual'] else 'no votes'}")
 
     lines = [f"MLB AWARDS RESULTS REEL — {season}", f"Hook: {hook}",
-             f"Video: {DURATION} s ({SCENES[-1][2]} s + {HOLD_S} s hold). Votes: BBWAA.", ""]
+             f"Video: {scenes[-1][2] + HOLD_S:g} s ({scenes[-1][2]:g} s + {HOLD_S} s hold). Votes: BBWAA.", ""]
     script = story.get("script")
-    warnings = check_script(script) if script else []
+    warnings = check_script(script, scenes) if script else []
     if script:
         lines.append(f"SCRIPT ({sum(len(b['text'].split()) for b in script['beats'])} words)")
-        win = {n: (s, e) for n, s, e in SCENES}
+        win = {n: (s, e) for n, s, e in scenes}
         for i, b in enumerate(script["beats"], 1):
             s, e = win[b["scene"]]
             lines += ["", f"SCENE {i} · {b['scene'].upper()} · {clock(s)}–{clock(e)}", b["text"]]
@@ -459,15 +494,15 @@ def make(season: int, frames_only: bool = False) -> Path:
         print(f"[WARN] {w}")
     (rdir / "results_script.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     meta = {"season": season, "hook": hook, "results": [{k: v for k, v in r.items() if k != "misses"} for r in results],
-            "biggest_miss": miss, "warnings": warnings, "video": "results_reel.mp4",
+            "biggest_miss": miss, "no1_since": story.get("no1_since") or {}, "warnings": warnings, "video": "results_reel.mp4",
             "release_tag": "reel-latest", "release_asset": f"mlb_results_reel_{season}.mp4"}
     (rdir / "results_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False, default=int) + "\n", encoding="utf-8")
 
-    reel = ResultsReel(season, results, miss, hook)
+    reel = ResultsReel(season, results, miss, hook, scenes, story.get("no1_since"), story.get("live_sports"))
     if frames_only:
         fdir = rdir / "frames_results"
         fdir.mkdir(exist_ok=True)
-        for i, (n, s, e) in enumerate(SCENES, 1):
+        for i, (n, s, e) in enumerate(scenes, 1):
             img = reel.frame(e - .05)
             img.convert("RGB").save(fdir / f"{i}_{n}.png")
             guides(img).convert("RGB").save(fdir / f"{i}_{n}_guides.png")

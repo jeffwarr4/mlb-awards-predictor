@@ -1,16 +1,81 @@
 {
-  "hook": "Our model went 4 for 4",
+  "hook": "Our No. 1 won all four",
+  "no1_since": {
+    "al_cy": "2026-08-05",
+    "nl_cy": "2026-09-14",
+    "al_mvp": "2026-09-21",
+    "nl_mvp": "2026-08-05"
+  },
+  "no1_since_note": "First board of each winner's unbroken run at No. 1 through the final board (Oct 28), from the weekly top10_*_latest.csv versions in git history. Aug 5 is also the first board after the FanGraphs pull was fixed (Aug 4-5); earlier boards ran on stale exports, so runs before it aren't claimed (Schlittler was No. 1 most weeks from Apr 18 to Jul 13). Alvarez was No. 1 every week from Aug 3 except Sep 14 (Caminero). Crow-Armstrong's date is on his card only, not spoken: a model bug kept him off the board until Aug 5, and saying the date invites 'where was he before?'.",
+  "scene_times": {
+    "hook": [
+      0,
+      3
+    ],
+    "al_cy": [
+      3,
+      6.5
+    ],
+    "nl_cy": [
+      6.5,
+      9
+    ],
+    "al_mvp": [
+      9,
+      11.5
+    ],
+    "nl_mvp": [
+      11.5,
+      16.5
+    ],
+    "scorecard": [
+      16.5,
+      20.5
+    ],
+    "cta": [
+      20.5,
+      25.5
+    ]
+  },
+  "live_sports": "NFL · NBA · NHL",
   "script": {
     "beats": [
-      {"scene": "hook", "text": "The awards are out. Our model went four for four."},
-      {"scene": "al_cy", "text": "AL Cy Young, Cam Schlittler. Our No. 1. Unanimous."},
-      {"scene": "nl_cy", "text": "NL Cy Young, Jacob Misiorowski. Our No. 1. Unanimous."},
-      {"scene": "al_mvp", "text": "AL MVP, Yordan Alvarez. Our No. 1. Unanimous again."},
-      {"scene": "nl_mvp", "text": "NL MVP, Pete Crow-Armstrong. Our No. 1. Thirty for thirty."},
-      {"scene": "scorecard", "text": "Our miss: Jackson Chourio. We had him fourth. Voters backed his teammates Turang and Misiorowski instead."},
-      {"scene": "cta", "text": "Full board at stingercollectibles.com"}
+      {
+        "scene": "hook",
+        "text": "Our model's No. 1 won all four MLB awards."
+      },
+      {
+        "scene": "al_cy",
+        "text": "AL Cy Young, Cam Schlittler, our No. 1 since early August."
+      },
+      {
+        "scene": "nl_cy",
+        "text": "NL Cy Young, Jacob Misiorowski."
+      },
+      {
+        "scene": "al_mvp",
+        "text": "AL MVP, Yordan Alvarez."
+      },
+      {
+        "scene": "nl_mvp",
+        "text": "And NL MVP, Pete Crow-Armstrong. All four unanimous, a first in MLB history."
+      },
+      {
+        "scene": "scorecard",
+        "text": "Our miss? Jackson Chourio. We had him fourth. Voters had him 23rd."
+      },
+      {
+        "scene": "cta",
+        "text": "Now the same model is ranking the NFL, NBA and NHL. Full boards at stingercollectibles.com."
+      }
     ],
-    "instagram_caption": "Award week scorecard: the No. 1 on our final board won all four, AL and NL MVP and Cy Young, and every one was unanimous. Our biggest miss: Jackson Chourio, fourth on our NL MVP board and 23rd with the voters, who backed his Brewers teammates Turang (3rd) and Misiorowski (5th) instead. Full board at stingercollectibles.com",
-    "hashtags": ["#StingerMLB", "#MLB", "#ALMVP", "#NLMVP", "#CyYoung"]
+    "instagram_caption": "Our model's No. 1 won all four MLB awards, and all four winners were unanimous, a first since the Cy Young began in 1956. Cam Schlittler was our No. 1 on every board from early August on. Our miss: Jackson Chourio, fourth on our NL MVP board and 23rd with the voters, who went with his Brewers teammates Brice Turang (3rd) and Jacob Misiorowski (5th). The same model is ranking the NFL, NBA and NHL now. Full boards at stingercollectibles.com",
+    "hashtags": [
+      "#StingerMLB",
+      "#MLB",
+      "#ALMVP",
+      "#NLMVP",
+      "#CyYoung"
+    ]
   }
 }

@@ -1,6 +1,6 @@
 {
   "season": 2026,
-  "hook": "Our model went 4 for 4",
+  "hook": "Our No. 1 won all four",
   "results": [
     {
       "award": "al_cy",
@@ -71,6 +71,12 @@
     "place": 23,
     "award": "NL MVP",
     "actual": 23
+  },
+  "no1_since": {
+    "al_cy": "2026-08-05",
+    "nl_cy": "2026-09-14",
+    "al_mvp": "2026-09-21",
+    "nl_mvp": "2026-08-05"
   },
   "warnings": [],
   "video": "results_reel.mp4",
