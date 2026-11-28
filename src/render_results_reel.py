@@ -21,7 +21,8 @@ Inputs
                                                  live_sports ("NFL · NBA · NHL") to point the CTA at the boards
                                                  that are live. Scene times come from the script (WPS).
 Outputs (predictions/{season}/reel/)
-  results_reel.mp4 (gitignored), results_script.txt, results_meta.json
+  results_reel.mp4 (gitignored), results_script.txt, results_meta.json, reel_cover.png (frame 0: the hook's 2x2
+  grid of the four winners; each award scene's headshot grows out of its cell)
 
 Ported from nfl-awards-predictor/src/publish/render_reel.py (same look, fonts, safe zones: everything important
 inside x 120-960, y 250-1520). Pitchers only count as MVP misses if they were on the final MVP board; in 2026
@@ -287,30 +288,52 @@ class ResultsReel:
     def kind(self, name):
         return self.results[name]["kind"] if name in self.results else "mvp"
 
+    # The hook is the reel's cover: frame 0 is fully drawn (no fade-in), a 2x2 grid of the four winners.
+    GRID_W, GRID_GAP, GRID_HS_Y, GRID_TOP = 410, 20, 14, 700
+
+    def grid_cell(self, i):
+        """(x, y) of award i's cell in the hook grid: Cy Youngs on top, MVPs below."""
+        return X0 + (i % 2) * (self.GRID_W + self.GRID_GAP), self.GRID_TOP + (i // 2) * (390 + self.GRID_GAP)
+
+    def grid_headshot_box(self, award):
+        """(x, y, width) of the winner's headshot in the hook grid, where his award scene's headshot starts."""
+        i = [a for a, _, _ in AWARDS].index(award)
+        x, y = self.grid_cell(i)
+        return x + 10, y + self.GRID_HS_Y, self.GRID_W - 20
+
     def scene_hook(self, c, t):
-        bn = banner("mvp", 880)
-        put(c, bn, (CX - bn.width // 2, Y0 + 10), prog(t, 0, .4))
-        p = pill(f"{self.season} MLB AWARDS")
-        put(c, p, (CX - p.width // 2, 520), prog(t, .2, .4))
-        # "No. 1" stays on one line
+        p = pill(f"{self.season} MLB AWARDS", 44)
+        put(c, p, (CX - p.width // 2, Y0 + 10))
+        # Two lines at one size, split after "No. 1" if the hook has it, else where the longer line is shortest
         hook = re.sub(r"NO\. (?=\d)", "NO.~", self.hook.upper())
-        words, lines, cur = [w.replace("~", " ") for w in hook.split()], [], ""
-        size = 140
-        d = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-        for wd in words:
-            if cur and text_w(d, f"{cur} {wd}", F("agency_bold", size)) > MAX_W:
-                lines.append(cur); cur = wd
-            else:
-                cur = f"{cur} {wd}".strip()
-        lines.append(cur)
-        a, k = prog(t, .5, .45), .88 + .12 * prog(t, .5, .45)
-        lh = int(size * 1.1)
-        y = 960 - len(lines) * lh // 2
+        words = [w.replace("~", " ") for w in hook.split()]
+        d, font = ImageDraw.Draw(Image.new("RGBA", (1, 1))), F("agency_bold", 120)
+        cut = min(range(1, len(words)), default=1,
+                  key=lambda i: max(text_w(d, " ".join(words[:i]), font), text_w(d, " ".join(words[i:]), font)))
+        cut = next((i + 1 for i, w in enumerate(words[:-1]) if w == "NO. 1"), cut)
+        lines = [ln for ln in (" ".join(words[:cut]), " ".join(words[cut:])) if ln]
+        size = min(fit_size(ln, "agency_bold", 120, 800) for ln in lines)
+        lh = int(size * 1.08)
+        y = 395
         for i, line in enumerate(lines):
-            put_c(c, y + i * lh + lh // 2, line, "agency_bold", fit_size(line, "agency_bold", size, MAX_W), WHITE, 5, a, k)
-        bw = int(420 * prog(t, 1.0, .6))
-        if bw:
-            put(c, panel((bw, 12), 6, (*GOLD, 255)), (CX - bw // 2, y + len(lines) * lh + 30))
+            put_c(c, y + i * lh + lh // 2, line, "agency_bold", size, WHITE, 5)
+        put(c, panel((420, 12), 6, (*GOLD, 255)), (CX - 210, y + len(lines) * lh + 18))
+        for i, (award, label, _) in enumerate(AWARDS):
+            r = self.results[award]
+            x, y = self.grid_cell(i)
+            cell = panel((self.GRID_W, 390), 20, (10, 10, 10, 215), (*GOLD, 255), 4)
+            hx, hy, hw = self.grid_headshot_box(award)
+            cell.alpha_composite(headshot(r["key"], hw), (hx - x, hy - y))
+            disc = Image.new("RGBA", (104, 104), (0, 0, 0, 0))
+            ImageDraw.Draw(disc).ellipse((0, 0, 103, 103), fill=(255, 255, 255, 240), outline=(*GOLD, 255), width=3)
+            lg = load_logo(r["team"], 72)
+            disc.alpha_composite(lg, ((104 - lg.width) // 2, (104 - lg.height) // 2))
+            cell.alpha_composite(disc, (self.GRID_W - 104 - 12, 12))
+            band = panel((self.GRID_W - 8, 82), 16, (*GOLD, 245))
+            lab = text_img(label.replace(" YOUNG", ""), "agency_bold", 60, BLACK)
+            band.alpha_composite(lab, ((band.width - lab.width) // 2, (82 - lab.height) // 2))
+            cell.alpha_composite(band, (4, 390 - 82 - 4))
+            put(c, cell, (x, y))
 
     def scene_award(self, r, c, t):
         t *= max(1.0, 3.5 / self.durations.get(r["award"], 3.5))     # a shorter scene plays its animation faster
@@ -320,7 +343,12 @@ class ResultsReel:
         lg = load_logo(r["team"], 240)
         put(c, lg, (X1 - lg.width + 10, Y0 + 130 + dy), a * .95)
         hs = headshot(r["key"], 640)
-        put(c, hs, (CX - hs.width // 2, Y0 + 150 + dy), a)
+        # The headshot grows out of its cell in the hook grid to its place on the card
+        gx, gy, gw = self.grid_headshot_box(r["award"])
+        k = prog(t, 0, .5)
+        w = round(gw + (hs.width - gw) * k)
+        put(c, hs if w == hs.width else hs.resize((w, round(hs.height * w / hs.width)), Image.LANCZOS),
+            (gx + (CX - hs.width // 2 - gx) * k, gy + (Y0 + 150 - gy) * k))
         y = Y0 + 150 + hs.height
         name = r["winner"].upper()
         put(c, panel((MAX_W, 100), 14, (0, 0, 0, 225)), (X0, y), a)
@@ -505,6 +533,7 @@ def make(season: int, frames_only: bool = False) -> Path:
     (rdir / "results_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False, default=int) + "\n", encoding="utf-8")
 
     reel = ResultsReel(season, results, miss, hook, scenes, story.get("top3_since"), story.get("live_sports"))
+    reel.frame(0).convert("RGB").save(rdir / "reel_cover.png")     # the hook grid, fully drawn at frame 0
     if frames_only:
         fdir = rdir / "frames_results"
         fdir.mkdir(exist_ok=True)
